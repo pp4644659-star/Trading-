@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect WhatsApp</title>
+  <style>
+    :root {
+      --ink: #14213d;
+      --muted: #55627a;
+      --paper: #f1f5f8;
+      --grid: #d9e1e8;
+      --panel: #ffffff;
+      --bull: #1b8a5a;
+      --wait: #a86a00;
+      --bear: #b3392f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ink: #e8eef7;
+        --muted: #9aa8bd;
+        --paper: #0f1824;
+        --grid: #1d2a3b;
+        --panel: #16212f;
+        --bull: #3fc58a;
+        --wait: #e0a43a;
+        --bear: #f0766b;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(var(--grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+      background-size: 32px 32px;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+    main { width: 100%; max-width: 420px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+    .sub { margin: 0 0 20px; color: var(--muted); }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--grid);
+      padding: 24px;
+      position: relative;
+    }
+    /* chart-style corner ticks */
+    .panel::before, .panel::after {
+      content: ""; position: absolute; width: 14px; height: 14px; border: 2px solid var(--ink);
+    }
+    .panel::before { top: -2px; left: -2px; border-right: 0; border-bottom: 0; }
+    .panel::after { bottom: -2px; right: -2px; border-left: 0; border-top: 0; }
+
+    .status { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 16px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--wait); flex: none; }
+    .dot.ok { background: var(--bull); }
+    .dot.bad { background: var(--bear); }
+
+    .qr { display: block; width: 100%; max-width: 280px; margin: 0 auto 16px; background: #fff; padding: 8px; }
+    .qr-placeholder {
+      width: 100%; max-width: 280px; aspect-ratio: 1; margin: 0 auto 16px;
+      display: grid; place-items: center; color: var(--muted);
+      border: 1px dashed var(--grid); text-align: center; padding: 16px;
+    }
+    ol { margin: 0; padding-left: 20px; color: var(--muted); }
+    li + li { margin-top: 4px; }
+    .number { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    p { margin: 0 0 12px; }
+    button {
+      font: inherit; font-weight: 600; cursor: pointer; margin-top: 8px;
+      background: transparent; color: var(--bear); border: 1px solid var(--bear); padding: 8px 14px;
+    }
+    button:hover { background: var(--bear); color: var(--panel); }
+    button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="botname">TradeMentor</h1>
+    <p class="sub">WhatsApp trading tutor</p>
+    <section class="panel" aria-live="polite">
+      <div class="status"><span id="dot" class="dot"></span><span id="label">Starting</span></div>
+      <div id="view"></div>
+    </section>
+  </main>
+
+  <script>
+    const view = document.getElementById('view');
+    const label = document.getElementById('label');
+    const dot = document.getElementById('dot');
+    const botname = document.getElementById('botname');
+    let last = '';
+
+    function setStatus(text, kind) {
+      label.textContent = text;
+      dot.className = 'dot' + (kind ? ' ' + kind : '');
+    }
+
+    function render(s) {
+      const key = [s.status, s.qr, s.me && s.me.id].join('|');
+      if (key === last) return;
+      last = key;
+      if (s.botName) botname.textContent = s.botName;
+
+      if (s.status === 'qr' && s.qr) {
+        setStatus('Waiting for you to scan', '');
+        view.innerHTML =
+          '<img class="qr" alt="WhatsApp QR code" src="' + s.qr + '">' +
+          '<ol>' +
+          '<li>Open WhatsApp on your phone</li>' +
+          '<li>Go to Settings, then Linked devices</li>' +
+          '<li>Tap Link a device and scan this code</li>' +
+          '</ol>';
+      } else if (s.status === 'connected') {
+        const number = ((s.me && s.me.id) || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+        setStatus('Connected', 'ok');
+        view.innerHTML =
+          '<p>The bot is online' + (number ? ' as <span class="number">+' + number + '</span>' : '') +
+          '. Send "hi" to that number to try it.</p>' +
+          '<button id="logout" type="button">Disconnect this number</button>';
+        document.getElementById('logout').addEventListener('click', logout);
+      } else if (s.status === 'replaced') {
+        setStatus('Session taken over', 'bad');
+        view.innerHTML =
+          '<p>This WhatsApp session is now open somewhere else. Stop the other copy of the bot, or disconnect here to link again.</p>' +
+          '<button id="logout" type="button">Disconnect and get a new QR</button>';
+        document.getElementById('logout').addEventListener('click', logout);
+      } else if (s.status === 'offline') {
+        setStatus('Server unreachable', 'bad');
+        view.innerHTML = '<p>The dashboard can\'t reach the bot server. Check that it is running; this page will retry automatically.</p>';
+      } else {
+        setStatus(s.status === 'reconnecting' ? 'Reconnecting' : 'Starting', '');
+        view.innerHTML = '<div class="qr-placeholder">Preparing your QR code. This takes a few seconds.</div>';
+      }
+    }
+
+    async function logout() {
+      if (!confirm('Disconnect this WhatsApp number from the bot?')) return;
+      const btn = document.getElementById('logout');
+      btn.disabled = true;
+      try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
+      last = '';
+      tick();
+    }
+
+    async function tick() {
+      try {
+        const res = await fetch('/api/status', { cache: 'no-store' });
+        render(await res.json());
+      } catch (e) {
+        render({ status: 'offline' });
+      }
+    }
+
+    tick();
+    setInterval(tick, 2000);
+  </script>
+</body>
+</html>
